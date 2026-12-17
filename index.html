@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Зайнятість: нове внесення</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root {
     --bg: #f4f1ea;
@@ -173,12 +174,12 @@
   <header>
     <div>
       <h1 class="title">Нове внесення</h1>
-      <div class="operator">Оператор: <span id="opName">Олександр Полодюк</span></div>
+      <div class="operator">Оператор: <span id="opName">завантаження...</span></div>
     </div>
     <span class="badge" id="statusBadge">Нова</span>
   </header>
 
-  <div class="sample">Тестові дані. Список журналістів і міст буде з вашого довідника.</div>
+  <div class="sample" id="sample">Завантаження довідника...</div>
 
   <!-- Журналісти -->
   <section class="card">
@@ -259,26 +260,34 @@
     { key: "ПМ", title: "ПіплМедія", cls: "pm" },
     { key: "ПЗ", title: "Правозахисники", cls: "pz" },
   ];
-  const JOURNALISTS = [
-    { name: "Валя",      dept: "СК" },
-    { name: "Уляна",     dept: "СК" },
-    { name: "Артем",     dept: "СК" },
-    { name: "Юля",       dept: "СК" },
-    { name: "Кирило",    dept: "СК" },
-    { name: "Галя",      dept: "СК" },
-    { name: "Настя СК",  dept: "СК" },
-    { name: "Даша",      dept: "СК" },
-    { name: "Денис",     dept: "СК" },
-    { name: "Надя",      dept: "ПМ" },
-    { name: "Саша",      dept: "ПМ" },
-    { name: "Настя ПМ",  dept: "ПМ" },
-    { name: "Богдан",    dept: "ПЗ" },
-    { name: "Рома",      dept: "ПЗ" },
-    { name: "Олександр", dept: "ПЗ" },
-    { name: "Юрій",      dept: "ПЗ" },
-  ];
-  const deptTitle = (key) => DEPARTMENTS.find(d => d.key === key).title;
-  const MAX_JOURNO = 2;
+  const API_URL = "https://script.google.com/macros/s/AKfycbzcoStyKQIpu2qSezFAJ0UVdA2JJB4YxqTS8WPeJ_TqldwQlaXBzUZG8i6YcIzSmnE1/exec";
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const initData = tg ? tg.initData : "";
+  if (tg) { tg.ready(); tg.expand(); }
+
+  // Заповнюється з таблиці через bootstrap
+  let JOURNALISTS = [];
+  const deptTitle = (key) => (DEPARTMENTS.find(d => d.key === key) || { title: key }).title;
+  let MAX_JOURNO = 2;
+
+  const ERRORS = {
+    NOT_REGISTERED: "Вас немає у списку операторів. Зверніться до адміністратора.",
+    BAD_SIGNATURE: "Не вдалося підтвердити вхід з Telegram.",
+    NO_INIT_DATA: "Відкрийте форму з бота в Telegram.",
+    INIT_DATA_EXPIRED: "Сесія застаріла. Закрийте і відкрийте форму знову.",
+    JOURNALIST_COUNT: "Оберіть одного або двох журналістів.",
+    START_REQUIRED: "Вкажіть дату і час початку.",
+  };
+  const errText = (e) => ERRORS[e] || ("Помилка: " + e);
+
+  async function api(action, data) {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action, initData, ...data }),
+    });
+    return res.json();
+  }
 
   const CITIES = [
     "Ввести вручну",
@@ -438,21 +447,35 @@
     if (confirm("Скасувати внесення? Введені дані буде втрачено.")) location.reload();
   });
 
-  $("btnSave").addEventListener("click", () => {
+  $("btnSave").addEventListener("click", async () => {
     const payload = {
-      operator: $("opName").textContent,
-      journalists: selected.map(i => ({ name: JOURNALISTS[i].name, department: deptTitle(JOURNALISTS[i].dept) })),
+      journalistIds: selected.map(i => JOURNALISTS[i].id),
       startDate: $("startDate").value,
       startTime: $("startTime").value,
       endDate: $("endDate").value || null,
       endTime: $("endTime").value || null,
-      city: currentCity() || null,
-      topics: [...selectedTopics].map(k => { const [dept, topic] = k.split("|"); return { department: deptTitle(dept), topic }; }),
+      city: currentCity() || "",
+      topics: [...selectedTopics].map(k => k.split("|")[1]),
       note: $("note").value.trim(),
-      status: "відкрито"
     };
-    console.log("payload", payload);
-    showToast("Збережено. Подію відкрито.");
+    const btn = $("btnSave");
+    btn.disabled = true;
+    btn.textContent = "Зберігаю...";
+    try {
+      const r = await api("create", payload);
+      if (r.ok) {
+        showToast(r.entry.status === "закрито" ? "Збережено і закрито." : "Збережено. Зміну відкрито.");
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+        setTimeout(() => (tg ? tg.close() : location.reload()), 1500);
+      } else {
+        showToast(errText(r.error));
+        btn.disabled = false;
+      }
+    } catch (e) {
+      showToast("Немає зв'язку з сервером. Спробуйте ще раз.");
+      btn.disabled = false;
+    }
+    btn.textContent = "Зберегти";
   });
 
   function showToast(text) {
@@ -462,17 +485,13 @@
     setTimeout(() => t.classList.remove("show"), 2200);
   }
 
-  // Шаблонні теми прив'язані до підрозділу. Тексти-заглушки, замінити на ваші.
-  const TOPICS = {
-    SK: ["Шаблон СК 1", "Шаблон СК 2", "Шаблон СК 3"],
-    PM: ["Шаблон ПМ 1", "Шаблон ПМ 2", "Шаблон ПМ 3"],
-    PZ: ["Шаблон ПЗ 1", "Шаблон ПЗ 2", "Шаблон ПЗ 3"],
-  };
+  // Шаблонні теми за підрозділом, з вкладки «Теми»
+  const TOPICS = { "СК": [], "ПМ": [], "ПЗ": [] };
   const selectedTopics = new Set(); // "КОД|тема"
 
   // Показуємо теми лише для підрозділів обраних журналістів
   function renderTopics() {
-    const deps = [...new Set(selected.map(i => JOURNALISTS[i].dept))];
+    const deps = [...new Set(selected.map(i => JOURNALISTS[i].dept))].filter(d => (TOPICS[d] || []).length);
     const card = $("topicsCard");
     if (!deps.length) { card.style.display = "none"; return; }
     card.style.display = "";
@@ -494,8 +513,33 @@
     renderTopics();
   });
 
-  renderList();
-  refresh();
+  async function boot() {
+    renderList();
+    refresh();
+    if (!initData) {
+      $("sample").textContent = "Відкрийте форму з бота в Telegram, щоб зберігати записи.";
+      $("opName").textContent = "—";
+      return;
+    }
+    try {
+      const r = await api("bootstrap", {});
+      if (!r.ok) {
+        $("sample").textContent = errText(r.error);
+        $("opName").textContent = "—";
+        return;
+      }
+      $("opName").textContent = r.operator;
+      MAX_JOURNO = r.maxJournalists || 2;
+      JOURNALISTS = r.journalists.map(j => ({ id: j.id, name: j.name, dept: j.group }));
+      r.topics.forEach(t => { (TOPICS[t.group] = TOPICS[t.group] || []).push(t.topic); });
+      $("sample").style.display = "none";
+      renderList();
+      refresh();
+    } catch (e) {
+      $("sample").textContent = "Немає зв'язку з сервером. Перевірте інтернет і відкрийте знову.";
+    }
+  }
+  boot();
 </script>
 </body>
 </html>
