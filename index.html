@@ -386,7 +386,7 @@
   </div>
   <div class="sheet-sub">Година</div>
   <div class="grid h" id="gridH"></div>
-  <div class="sheet-sub">Хвилини</div>
+  <div class="sheet-sub" id="subM">Хвилини</div>
   <div class="grid m" id="gridM"></div>
   <div class="sheet-actions">
     <button type="button" class="btn btn-ghost" id="sheetClear">Очистити</button>
@@ -732,7 +732,7 @@
   // Вибір часу: годину і хвилини тапом по кнопках
   const MINUTES = ["00", "10", "15", "20", "30", "40", "45", "50"];
   let pickTarget = null, pickH = null, pickM = null;
-  let pickHours = [0, 23], pickDone = null; // діапазон годин і дія після вибору
+  let pickHours = [0, 23], pickDone = null, pickHoursOnly = false; // діапазон годин і дія після вибору
 
   function renderPicker() {
     const n = pickHours[1] - pickHours[0] + 1;
@@ -750,6 +750,9 @@
     pickTarget = id;
     pickHours = opts.hours || [0, 23];
     pickDone = opts.onDone || null;
+    pickHoursOnly = !!opts.hoursOnly;
+    $("subM").style.display = $("gridM").style.display = pickHoursOnly ? "none" : "";
+    $("sheetOk").style.display = pickHoursOnly ? "none" : "";
     $("sheetOk").textContent = opts.okLabel || "Готово";
     $("sheetClear").style.visibility = opts.onDone ? "hidden" : "";
     const cur = id ? $(id).value : (opts.value || "");
@@ -782,6 +785,7 @@
     const b = e.target.closest("button[data-h]");
     if (!b) return;
     pickH = b.dataset.h;
+    if (pickHoursOnly) return applyPicker(pickH + ":00");
     if (!pickM) pickM = "00";
     renderPicker();
   });
@@ -1007,10 +1011,10 @@
     if (id === "dutyMain") {
       // Основний сценарій: тап -> обрати час (07-21) -> одразу зберігається на сьогодні
       if (dutyOpen) {
-        openPicker(null, "Кінець чергування", { hours: DUTY_HOURS, value: nowHM(),
+        openPicker(null, "Кінець чергування", { hours: DUTY_HOURS, hoursOnly: true, value: nowHM(),
           onDone: t => dutyCall("duty_end", { date: today, time: t }, `Чергування завершено о ${t}.`) });
       } else {
-        openPicker(null, "Початок чергування", { hours: DUTY_HOURS,
+        openPicker(null, "Початок чергування", { hours: DUTY_HOURS, hoursOnly: true,
           onDone: t => dutyCall("duty_start", { date: today, time: t }, `Чергування почато з ${t}.`) });
       }
     } else if (id === "dutyStartNow") {
@@ -1018,7 +1022,7 @@
     } else if (id === "dutyEndNow") {
       await dutyCall("duty_end", {}, "Чергування завершено.", e.target);
     } else if (id === "dutyMoveBtn") {
-      openPicker(null, "Новий початок", { hours: DUTY_HOURS, value: dutyOpen.start_at.split(" ")[1],
+      openPicker(null, "Новий початок", { hours: DUTY_HOURS, hoursOnly: true, value: dutyOpen.start_at.split(" ")[1],
         onDone: t => dutyCall("duty_move", { date: dutyOpen.start_at.split(" ")[0], time: t }, `Початок змінено на ${t}.`) });
     } else if (tog) {
       const m = tog.dataset.toggle;
@@ -1040,7 +1044,7 @@
         $("dStartTime").value = ""; $("dEndTime").value = "";
       }
     } else if (e.target.classList.contains("timefield")) {
-      openPicker(id, /End/.test(id) ? "Час кінця" : "Час", { hours: DUTY_HOURS });
+      openPicker(id, /End/.test(id) ? "Час кінця" : "Час", { hours: DUTY_HOURS, hoursOnly: true });
     }
   });
 
