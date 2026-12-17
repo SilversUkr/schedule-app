@@ -1014,6 +1014,19 @@
       if (!r.ok) {
         $("sample").textContent = errText(r.error);
         $("opName").textContent = "—";
+        const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+        if (r.error === "NOT_REGISTERED" && u) {
+          const nm = [u.first_name, u.last_name].filter(Boolean).join(" ");
+          $("sample").innerHTML = `Вас ще немає у списку операторів.<br>Надішліть адміністратору:<br>
+            <b style="font-size:20px;color:var(--ink);user-select:all">${u.id}</b><br>${escapeHtml(nm)}${u.username ? " · @" + escapeHtml(u.username) : ""}<br><br>
+            <button type="button" class="btn btn-main" id="copyId">Скопіювати ID</button>`;
+          $("copyId").onclick = () => {
+            const txt = `${u.id} ${nm}`;
+            (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject())
+              .then(() => showToast("Скопійовано. Перешліть адміністратору."))
+              .catch(() => showToast("Затисніть номер, щоб скопіювати."));
+          };
+        }
         return;
       }
       $("opName").textContent = r.operator;
