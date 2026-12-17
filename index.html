@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Зайнятість: нове внесення</title>
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --card: #ffffff;
+    --ink: #1d1b18;
+    --muted: #7a7468;
+    --line: #e2dcd0;
+    --accent: #1f5c4a;
+    --accent-soft: #dcebe5;
+    --warn: #b5602a;
+    --warn-soft: #f7e6d9;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app { max-width: 480px; margin: 0 auto; padding: 16px 16px 120px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .title { font-size: 22px; font-weight: 700; letter-spacing: -0.2px; margin: 0; }
+  .operator { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .badge {
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 999px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
+  }
+  .label { font-size: 13px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  .req::after { content: " *"; color: var(--warn); }
+  input[type="text"], input[type="date"], input[type="time"], select, textarea {
+    width: 100%; font: inherit; color: var(--ink);
+    background: #fbfaf7; border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { min-height: 84px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field + .field { margin-top: 12px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  /* журналісти: багатовибір, максимум 2 */
+  .picker { position: relative; }
+  .chosen { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chosen:empty { display: none; }
+  .chosen .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--accent-soft); color: var(--accent);
+    border-radius: 999px; padding: 6px 6px 6px 12px; font-size: 14px; font-weight: 600;
+  }
+  .chosen .pill small { font-weight: 400; opacity: .8; }
+  .chosen button {
+    border: none; background: rgba(31,92,74,.12); color: var(--accent);
+    width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1;
+  }
+  .list {
+    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    max-height: 280px; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.08);
+    display: none;
+  }
+  .list.open { display: block; }
+  .group {
+    font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .4px; padding: 10px 12px 6px;
+  }
+  /* групові кольори: легка заливка */
+  .sk { --gbg: #fbe3e1; --gfg: #9b2c24; }
+  .pm { --gbg: #fde9d6; --gfg: #9a4a12; }
+  .pz { --gbg: #dfeefb; --gfg: #1d4f7a; }
+  .group.sk, .group.pm, .group.pz { background: var(--gbg); color: var(--gfg); }
+  .opt.sk, .opt.pm, .opt.pz { background: var(--gbg); color: var(--gfg); }
+  .opt.sk.on, .opt.pm.on, .opt.pz.on { box-shadow: inset 3px 0 0 var(--gfg); font-weight: 700; }
+  .topic-group { font-size: 12px; font-weight: 700; margin: 10px 0 6px; }
+  .topic-group:first-child { margin-top: 0; }
+  .tchip {
+    border: 1px solid transparent; border-radius: 999px; padding: 7px 12px;
+    font-size: 13px; cursor: pointer; background: var(--gbg); color: var(--gfg);
+  }
+  .tchip.on { box-shadow: inset 0 0 0 2px var(--gfg); font-weight: 700; }
+  .topic-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill.sk, .pill.pm, .pill.pz { background: var(--gbg); color: var(--gfg); }
+  .pill.sk button, .pill.pm button, .pill.pz button { background: rgba(0,0,0,.08); color: var(--gfg); }
+  .tag.sk, .tag.pm, .tag.pz { background: var(--gbg); color: var(--gfg); }
+  .opt {
+    padding: 11px 12px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer;
+  }
+  .opt:last-child { border-bottom: none; }
+  .opt:active { background: #f4f1ea; }
+  .opt.on { color: var(--accent); font-weight: 600; }
+  .opt.off { opacity: .4; cursor: not-allowed; }
+  .opt .check { width: 18px; text-align: center; color: var(--accent); }
+  .hl { background: #fff1b8; border-radius: 3px; }
+  .limit { font-size: 12px; color: var(--warn); margin-top: 6px; display: none; }
+  .limit.show { display: block; }
+
+  /* час: швидкий вибір */
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip {
+    border: 1px solid var(--line); background: #fbfaf7; border-radius: 999px;
+    padding: 6px 10px; font-size: 13px; cursor: pointer; color: var(--ink);
+  }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .toggle-line { display: flex; align-items: center; justify-content: space-between; }
+  .nowbtn {
+    display: block; width: 100%; margin-top: 10px; font: inherit; font-size: 15px; font-weight: 700;
+    border: none; border-radius: 12px; padding: 12px; cursor: pointer;
+  }
+  .nowbtn:active { opacity: .7; }
+  /* початок — бірюзовий, завершення — червоний, легка заливка */
+  .dt-start { background: #e0f5f3; border-color: #a9ddd7; }
+  .dt-start .label { color: #0f6b63; }
+  .dt-start .nowbtn { background: #14b8a6; color: #fff; }
+  .dt-start .chip.on { background: #0f766e; border-color: #0f766e; }
+  .dt-end { background: #fdecea; border-color: #f0b8b1; }
+  .dt-end .label { color: #a3271d; }
+  .dt-end .nowbtn { background: #e25a4c; color: #fff; }
+  .dt-end input, .dt-start input { background: #fff; }
+
+  /* автоматичні мітки */
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; }
+  .tag {
+    font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
+    background: #efeae0; color: var(--ink);
+  }
+  .tag.trip { background: var(--accent-soft); color: var(--accent); }
+  .tag.early { background: var(--warn-soft); color: var(--warn); }
+  .tag.none { color: var(--muted); background: none; padding-left: 0; font-weight: 400; }
+
+  /* нижня панель дій */
+  .bottombar {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    background: rgba(244,241,234,.96); backdrop-filter: blur(6px);
+    border-top: 1px solid var(--line);
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  .bottombar .inner { max-width: 480px; margin: 0 auto; display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+  .btn {
+    font: inherit; font-weight: 600; border-radius: 12px; padding: 14px;
+    border: 1px solid transparent; cursor: pointer;
+  }
+  .btn-ghost { background: var(--card); border-color: var(--line); color: var(--ink); }
+  .btn-main { background: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);
+    background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px;
+    font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s;
+    max-width: 90%;
+  }
+  .toast.show { opacity: 1; }
+  .sample { font-size: 12px; color: var(--muted); text-align: center; margin: 4px 0 14px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div>
+      <h1 class="title">Нове внесення</h1>
+      <div class="operator">Оператор: <span id="opName">Олександр Полодюк</span></div>
+    </div>
+    <span class="badge" id="statusBadge">Нова</span>
+  </header>
+
+  <div class="sample">Тестові дані. Список журналістів і міст буде з вашого довідника.</div>
+
+  <!-- Журналісти -->
+  <section class="card">
+    <p class="label req">Журналіст (до двох)</p>
+    <div class="chosen" id="chosen"></div>
+    <div class="picker">
+      <input type="text" id="journoSearch" placeholder="Почніть вводити ім'я..." autocomplete="off">
+      <div class="list" id="journoList"></div>
+    </div>
+    <div class="limit" id="limitMsg">Можна обрати не більше двох журналістів.</div>
+  </section>
+
+  <!-- Шаблонні теми за підрозділом -->
+  <section class="card" id="topicsCard" style="display:none">
+    <p class="label">Шаблонні теми</p>
+    <div id="topicsWrap"></div>
+  </section>
+
+  <!-- Початок -->
+  <section class="card dt-start">
+    <p class="label req">Початок</p>
+    <div class="row">
+      <div><input type="date" id="startDate" aria-label="Дата початку"></div>
+      <div><input type="time" id="startTime" step="1800" value="08:00" aria-label="Час початку"></div>
+    </div>
+    <div class="chips" id="startChips"></div>
+    <button type="button" class="nowbtn" id="startNow">Зараз</button>
+  </section>
+
+  <!-- Завершення -->
+  <section class="card dt-end">
+    <p class="label">Завершення <span class="hint" style="margin:0">можна додати пізніше</span></p>
+    <div class="row">
+      <div><input type="date" id="endDate" aria-label="Дата завершення"></div>
+      <div><input type="time" id="endTime" step="1800" aria-label="Час завершення"></div>
+    </div>
+    <button type="button" class="nowbtn" id="endNow">Зараз</button>
+    <div class="hint">Для відряджень на кілька днів оберіть дату кінця.</div>
+  </section>
+
+  <!-- Місто -->
+  <section class="card">
+    <p class="label">Місто</p>
+    <select id="citySelect"></select>
+    <div class="field" id="cityManualWrap" style="display:none; margin-top:10px">
+      <input type="text" id="cityManual" placeholder="Введіть місто">
+    </div>
+    <div class="hint">Якщо місто вказано, подія позначиться як відрядження.</div>
+  </section>
+
+  <!-- Примітка -->
+  <section class="card">
+    <p class="label">Тема та примітка</p>
+    <textarea id="note" placeholder="Тема, адреса, контакти, що взяти з собою"></textarea>
+  </section>
+
+  <!-- Автоматичні мітки -->
+  <section class="card">
+    <p class="label">Система визначить</p>
+    <div class="tags" id="tags"></div>
+  </section>
+
+</div>
+
+<div class="bottombar">
+  <div class="inner">
+    <button class="btn btn-ghost" id="btnCancel" type="button">Відміна</button>
+    <button class="btn btn-main" id="btnSave" type="button" disabled>Зберегти</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // Довідник журналістів. Дві "Насті" розрізняються префіксом групи (СК / ПМ).
+  const DEPARTMENTS = [
+    { key: "СК", title: "СтопКорупція", cls: "sk" },
+    { key: "ПМ", title: "ПіплМедія", cls: "pm" },
+    { key: "ПЗ", title: "Правозахисники", cls: "pz" },
+  ];
+  const JOURNALISTS = [
+    { name: "Валя",      dept: "СК" },
+    { name: "Уляна",     dept: "СК" },
+    { name: "Артем",     dept: "СК" },
+    { name: "Юля",       dept: "СК" },
+    { name: "Кирило",    dept: "СК" },
+    { name: "Галя",      dept: "СК" },
+    { name: "Настя СК",  dept: "СК" },
+    { name: "Даша",      dept: "СК" },
+    { name: "Денис",     dept: "СК" },
+    { name: "Надя",      dept: "ПМ" },
+    { name: "Саша",      dept: "ПМ" },
+    { name: "Настя ПМ",  dept: "ПМ" },
+    { name: "Богдан",    dept: "ПЗ" },
+    { name: "Рома",      dept: "ПЗ" },
+    { name: "Олександр", dept: "ПЗ" },
+    { name: "Юрій",      dept: "ПЗ" },
+  ];
+  const deptTitle = (key) => DEPARTMENTS.find(d => d.key === key).title;
+  const MAX_JOURNO = 2;
+
+  const CITIES = [
+    "Ввести вручну",
+    "Київ", "Бровари", "Боярка", "Ірпінь", "Вінниця", "Луцьк", "Дніпро", "Донецьк", "Житомир", "Ужгород",
+    "Запоріжжя", "Івано-Франківськ", "Кропивницький", "Луганськ", "Львів",
+    "Миколаїв", "Одеса", "Полтава", "Рівне", "Суми", "Тернопіль", "Харків",
+    "Херсон", "Хмельницький", "Черкаси", "Чернівці", "Чернігів"
+  ];
+
+  // Ці міста є для уточнення, але не створюють відрядження
+  const NON_TRIP_CITIES = ["Київ", "Бровари", "Боярка", "Ірпінь"];
+  const START_CHIPS = ["07:00", "08:00", "09:00", "10:00"];
+  const EARLY_BEFORE = "08:00";
+
+  const $ = (id) => document.getElementById(id);
+  const selected = []; // індекси з JOURNALISTS
+
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $("startDate").value = iso(new Date());
+
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+  // Список журналістів, згрупований за департаментами, з пошуком
+  function renderList() {
+    const q = $("journoSearch").value.trim().toLowerCase();
+    const full = selected.length >= MAX_JOURNO;
+    let html = "";
+    DEPARTMENTS.forEach(dep => {
+      const items = JOURNALISTS
+        .map((j, i) => ({ ...j, i }))
+        .filter(j => j.dept === dep.key && (!q || j.name.toLowerCase().startsWith(q)));
+      if (!items.length) return;
+      html += `<div class="group ${dep.cls}">${dep.title}</div>`;
+      items.forEach(j => {
+        const on = selected.includes(j.i);
+        const off = !on && full;
+        const label = q
+          ? `<span class="hl">${escapeHtml(j.name.slice(0, q.length))}</span>${escapeHtml(j.name.slice(q.length))}`
+          : escapeHtml(j.name);
+        html += `<div class="opt ${dep.cls} ${on ? "on" : ""} ${off ? "off" : ""}" data-i="${j.i}">
+                   <span>${label}</span><span class="check">${on ? "✓" : ""}</span>
+                 </div>`;
+      });
+    });
+    $("journoList").innerHTML = html || `<div class="opt"><span>Нічого не знайдено</span></div>`;
+  }
+
+  function renderChosen() {
+    $("chosen").innerHTML = selected.map(i => {
+      const j = JOURNALISTS[i];
+      return `<span class="pill ${DEPARTMENTS.find(d => d.key === j.dept).cls}">${escapeHtml(j.name)} <small>${j.dept}</small>
+              <button type="button" data-rm="${i}" aria-label="Прибрати">×</button></span>`;
+    }).join("");
+  }
+
+  function toggleJourno(i) {
+    const at = selected.indexOf(i);
+    if (at >= 0) {
+      selected.splice(at, 1);
+      $("limitMsg").classList.remove("show");
+    } else if (selected.length < MAX_JOURNO) {
+      selected.push(i);
+    } else {
+      $("limitMsg").classList.add("show");
+      return;
+    }
+    renderChosen();
+    renderList();
+    refresh();
+  }
+
+  $("journoSearch").addEventListener("focus", () => { renderList(); $("journoList").classList.add("open"); });
+  $("journoSearch").addEventListener("input", () => { renderList(); $("journoList").classList.add("open"); });
+  $("journoList").addEventListener("click", e => {
+    const row = e.target.closest(".opt[data-i]");
+    if (row) toggleJourno(Number(row.dataset.i));
+  });
+  $("chosen").addEventListener("click", e => {
+    const b = e.target.closest("button[data-rm]");
+    if (b) toggleJourno(Number(b.dataset.rm));
+  });
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".picker")) $("journoList").classList.remove("open");
+  });
+
+  // Міста
+  $("citySelect").innerHTML = CITIES.map((c, i) =>
+    `<option value="${i === 0 ? "" : c}">${c}</option>`).join("");
+  $("citySelect").addEventListener("change", () => {
+    const manual = $("citySelect").selectedIndex === 0;
+    $("cityManualWrap").style.display = manual ? "" : "none";
+    refresh();
+  });
+  $("cityManual").addEventListener("input", refresh);
+
+  // Швидкі часи
+  $("startChips").innerHTML = START_CHIPS.map(t =>
+    `<button type="button" class="chip" data-t="${t}">${t}</button>`).join("");
+  $("startChips").addEventListener("click", e => {
+    const c = e.target.closest(".chip");
+    if (!c) return;
+    $("startTime").value = c.dataset.t;
+    syncChips();
+    refresh();
+  });
+  $("startTime").addEventListener("input", () => { syncChips(); refresh(); });
+  function syncChips() {
+    document.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x.dataset.t === $("startTime").value));
+  }
+  ["startDate", "endDate", "endTime"].forEach(id => $(id).addEventListener("input", refresh));
+
+  // "Зараз" заповнює дату і час поточним моментом лише після натискання
+  const pad = (n) => String(n).padStart(2, "0");
+  function setNow(dateId, timeId) {
+    const d = new Date();
+    $(dateId).value = iso(d);
+    $(timeId).value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (timeId === "startTime") syncChips();
+    refresh();
+  }
+  $("startNow").addEventListener("click", () => setNow("startDate", "startTime"));
+  $("endNow").addEventListener("click", () => setNow("endDate", "endTime"));
+  $("note").addEventListener("input", refresh);
+  syncChips();
+
+  function currentCity() {
+    const sel = $("citySelect");
+    if (sel.selectedIndex === 0) return $("cityManual").value.trim();
+    return sel.value;
+  }
+
+  // Автоматичні мітки: департаменти обраних журналістів (без повторів)
+  function refresh() {
+    const tags = [];
+    const deps = [...new Set(selected.map(i => JOURNALISTS[i].dept))];
+    deps.forEach(d => tags.push(`<span class="tag ${DEPARTMENTS.find(x => x.key === d).cls}">${deptTitle(d)}</span>`));
+
+    const start = $("startTime").value;
+    if (start && start < EARLY_BEFORE) tags.push(`<span class="tag early">Ранній виїзд</span>`);
+
+    const city = currentCity();
+    const endDate = $("endDate").value;
+    const startDate = $("startDate").value;
+    const isTripCity = !!city && !NON_TRIP_CITIES.includes(city);
+    if (isTripCity || (endDate && endDate !== startDate)) tags.push(`<span class="tag trip">Відрядження</span>`);
+
+    $("tags").innerHTML = tags.length ? tags.join("") : `<span class="tag none">Оберіть журналіста</span>`;
+    renderTopics();
+
+    const valid = selected.length > 0 && !!startDate && !!start;
+    $("btnSave").disabled = !valid;
+    $("statusBadge").textContent = valid ? "Відкрито" : "Нова";
+  }
+
+  $("btnCancel").addEventListener("click", () => {
+    if (confirm("Скасувати внесення? Введені дані буде втрачено.")) location.reload();
+  });
+
+  $("btnSave").addEventListener("click", () => {
+    const payload = {
+      operator: $("opName").textContent,
+      journalists: selected.map(i => ({ name: JOURNALISTS[i].name, department: deptTitle(JOURNALISTS[i].dept) })),
+      startDate: $("startDate").value,
+      startTime: $("startTime").value,
+      endDate: $("endDate").value || null,
+      endTime: $("endTime").value || null,
+      city: currentCity() || null,
+      topics: [...selectedTopics].map(k => { const [dept, topic] = k.split("|"); return { department: deptTitle(dept), topic }; }),
+      note: $("note").value.trim(),
+      status: "відкрито"
+    };
+    console.log("payload", payload);
+    showToast("Збережено. Подію відкрито.");
+  });
+
+  function showToast(text) {
+    const t = $("toast");
+    t.textContent = text;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2200);
+  }
+
+  // Шаблонні теми прив'язані до підрозділу. Тексти-заглушки, замінити на ваші.
+  const TOPICS = {
+    SK: ["Шаблон СК 1", "Шаблон СК 2", "Шаблон СК 3"],
+    PM: ["Шаблон ПМ 1", "Шаблон ПМ 2", "Шаблон ПМ 3"],
+    PZ: ["Шаблон ПЗ 1", "Шаблон ПЗ 2", "Шаблон ПЗ 3"],
+  };
+  const selectedTopics = new Set(); // "КОД|тема"
+
+  // Показуємо теми лише для підрозділів обраних журналістів
+  function renderTopics() {
+    const deps = [...new Set(selected.map(i => JOURNALISTS[i].dept))];
+    const card = $("topicsCard");
+    if (!deps.length) { card.style.display = "none"; return; }
+    card.style.display = "";
+    $("topicsWrap").innerHTML = deps.map(d => {
+      const dep = DEPARTMENTS.find(x => x.key === d);
+      const chips = TOPICS[d].map(t => {
+        const key = d + "|" + t;
+        return `<button type="button" class="tchip ${dep.cls} ${selectedTopics.has(key) ? "on" : ""}" data-k="${escapeHtml(key)}">${escapeHtml(t)}</button>`;
+      }).join("");
+      return `<div class="topic-group ${dep.cls}" style="color:var(--gfg)">${dep.title}</div><div class="topic-chips">${chips}</div>`;
+    }).join("");
+  }
+
+  $("topicsWrap").addEventListener("click", e => {
+    const b = e.target.closest(".tchip");
+    if (!b) return;
+    const k = b.dataset.k;
+    selectedTopics.has(k) ? selectedTopics.delete(k) : selectedTopics.add(k);
+    renderTopics();
+  });
+
+  renderList();
+  refresh();
+</script>
+</body>
+</html>
