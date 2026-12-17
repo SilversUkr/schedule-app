@@ -233,6 +233,51 @@ function findOpenDuty_(op) {
     ev.getTag('duty_tg') === String(op.tg_id) && ev.getTag('duty_open') === '1') || null;
 }
 
+// Кінець за замовчуванням: 17:00 того ж дня (якщо почали пізніше - +1 год).
+const DUTY_DEFAULT_END = 17;
+
+function dutyDefaultEnd_(start) {
+  const end = new Date(start.getTime());
+  end.setHours(DUTY_DEFAULT_END, 0, 0, 0);
+  return end > start ? end : new Date(start.getTime() + 60 * 60 * 1000);
+}
+
+/**
+ * Автозакриття забутих чергувань. Запускається тригером щодня близько 23:30.
+ * Закриває всі відкриті чергування на 17:00 дня початку.
+ */
+function autoCloseDuties() {
+  const cal = CalendarApp.getCalendarById(getProp_('CALENDAR_ID'));
+  if (!cal) throw new Error('NO_CALENDAR');
+  const now = new Date();
+  const from = new Date(now.getTime() - 7 * 86400000);
+  const to = new Date(now.getTime() + 2 * 86400000);
+  let closed = 0;
+  cal.getEvents(from, to).forEach(ev => {
+    if (ev.getTag('duty_open') !== '1') return;
+    const start = ev.getStartTime();
+    if (start > now) return;
+    ev.setTime(start, dutyDefaultEnd_(start));
+    ev.setTitle(ev.getTitle().replace('[відкрито] ', ''));
+    ev.setDescription('Закрито автоматично (кінець не внесли).');
+    ev.setTag('duty_open', '0');
+    closed++;
+  });
+  console.log('autoCloseDuties: closed ' + closed);
+  return closed;
+}
+
+/** Запустити ОДИН раз вручну з редактора: створює щоденний тригер на 23:30. */
+function setupTriggers() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'autoCloseDuties')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('autoCloseDuties')
+    .timeBased().everyDays(1).atHour(23).nearMinute(30).inTimezone(TZ)
+    .create();
+  return 'OK';
+}
+
 function dutyStatus_(op) {
   const ev = findOpenDuty_(op);
   return { ok: true, open: ev ? { start_at: fmt_(ev.getStartTime()) } : null };
@@ -242,7 +287,7 @@ function dutyStart_(op, req) {
   if (findOpenDuty_(op)) return { ok: false, error: 'DUTY_ALREADY_OPEN' };
   const start = req.date && req.time ? toDate_(req.date, req.time) : new Date();
   const cal = CalendarApp.getCalendarById(getProp_('CALENDAR_ID'));
-  const ev = cal.createEvent(dutyTitle_(op, true), start, new Date(start.getTime() + 60 * 60 * 1000));
+  const ev = cal.createEvent(dutyTitle_(op, true), start, dutyDefaultEnd_(start));
   ev.setTag('duty_tg', String(op.tg_id));
   ev.setTag('duty_open', '1');
   return { ok: true, start_at: fmt_(start) };
@@ -266,7 +311,7 @@ function dutyMove_(op, req) {
   if (!req.date || !req.time) return { ok: false, error: 'DUTY_FIELDS' };
   const start = toDate_(req.date, req.time);
   if (start > new Date()) return { ok: false, error: 'START_IN_FUTURE' };
-  ev.setTime(start, new Date(start.getTime() + 60 * 60 * 1000));
+  ev.setTime(start, dutyDefaultEnd_(start));
   return { ok: true, start_at: fmt_(start) };
 }
 
