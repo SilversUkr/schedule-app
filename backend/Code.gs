@@ -123,9 +123,10 @@ function createEntry_(op, req) {
   if (isTrip) flags.push('trip');
 
   const names = picked.map(p => p.name).join(', ');
-  const titleParts = [names];
+  const opShort = String(op.name).replace(/\s*\(.*\)\s*$/, '');
+  const titleParts = [opShort, picked.map(p => p.name).join(' / ')];
   if (city) titleParts.push(city);
-  const event = createCalendarEvent_('[відкрито] ' + titleParts.join(' · '), start, end, req.note);
+  const event = createCalendarEvent_((end ? '' : '[відкрито] ') + titleParts.join(' | '), start, end, req.note);
 
   const id = Utilities.getUuid();
   const now = new Date();
