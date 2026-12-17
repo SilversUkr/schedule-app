@@ -166,6 +166,29 @@
   }
   .toast.show { opacity: 1; }
 
+  /* вкладки */
+  .tabs { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 14px; }
+  .tab {
+    font: inherit; font-weight: 700; font-size: 14px; padding: 12px 8px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
+  }
+  .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tab.cal { padding: 12px 14px; }
+
+  /* мої зміни */
+  .shift-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
+  .shift-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+  .shift-meta { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .shift-note { font-size: 14px; margin-top: 6px; }
+  .shift .close-now { background: #e25a4c; color: #fff; }
+  .shift-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .shift-actions .btn { padding: 11px; }
+  .btn.danger { color: #a3271d; }
+  .close-other { margin-top: 10px; display: none; }
+  .close-other.open { display: block; }
+  .close-other .btn { width: 100%; margin-top: 8px; }
+  .empty { text-align: center; color: var(--muted); padding: 28px 14px; }
+
   /* вибір часу: сітка кнопок замість кругового циферблата */
   .timefield { cursor: pointer; text-align: center; font-weight: 700; font-size: 18px; }
   .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: none; }
@@ -198,13 +221,21 @@
 
   <header>
     <div>
-      <h1 class="title">Нове внесення</h1>
+      <h1 class="title" id="viewTitle">Нове внесення</h1>
       <div class="operator">Оператор: <span id="opName">завантаження...</span></div>
     </div>
     <span class="badge" id="statusBadge">Нова</span>
   </header>
 
+  <nav class="tabs">
+    <button type="button" class="tab on" data-v="new">+ Нова зміна</button>
+    <button type="button" class="tab" data-v="mine">Мої зміни</button>
+    <button type="button" class="tab cal" id="openCal">Календар</button>
+  </nav>
+
   <div class="sample" id="sample">Завантаження довідника...</div>
+
+  <div id="viewNew">
 
   <!-- Журналісти -->
   <section class="card">
@@ -267,9 +298,13 @@
     <div class="tags" id="tags"></div>
   </section>
 
+  </div>
+
+  <div id="viewMine" style="display:none"></div>
+
 </div>
 
-<div class="bottombar">
+<div class="bottombar" id="bottombar">
   <div class="inner">
     <button class="btn btn-ghost" id="btnCancel" type="button">Відміна</button>
     <button class="btn btn-main" id="btnSave" type="button" disabled>Зберегти</button>
@@ -507,7 +542,7 @@
       if (r.ok) {
         showToast(r.entry.status === "закрито" ? "Збережено і закрито." : "Збережено. Зміну відкрито.");
         if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
-        setTimeout(() => (tg ? tg.close() : location.reload()), 1500);
+        setTimeout(() => location.reload(), 1200);
       } else {
         showToast(errText(r.error));
         btn.disabled = false;
@@ -608,6 +643,113 @@
   $("sheetClear").addEventListener("click", () => applyPicker(""));
   $("sheetBg").addEventListener("click", closePicker);
 
+  // ---------- Вкладки і «Мої зміни» ----------
+  const CAL_URL = "https://calendar.google.com/calendar/u/0/r?cid=" +
+    encodeURIComponent("7ee60a9af00c33328435ea074532ba295fbecffafd872ed9202df42669a17465@group.calendar.google.com");
+  let openEntries = [];
+
+  function showView(v) {
+    document.querySelectorAll(".tab[data-v]").forEach(t => t.classList.toggle("on", t.dataset.v === v));
+    $("viewNew").style.display = v === "new" ? "" : "none";
+    $("viewMine").style.display = v === "mine" ? "" : "none";
+    $("bottombar").style.display = v === "new" ? "" : "none";
+    $("viewTitle").textContent = v === "new" ? "Нове внесення" : "Мої відкриті зміни";
+    if (v === "mine") loadMine();
+  }
+  document.querySelectorAll(".tab[data-v]").forEach(t => t.addEventListener("click", () => showView(t.dataset.v)));
+  $("openCal").addEventListener("click", () => {
+    if (tg && tg.openLink) tg.openLink(CAL_URL); else window.open(CAL_URL, "_blank");
+  });
+
+  const fmtDT = (s) => { // "2026-12-17 15:18" -> "17.12 15:18"
+    if (!s) return "";
+    const [d, t] = String(s).split(" ");
+    const [, m, dd] = d.split("-");
+    return `${dd}.${m} ${t || ""}`;
+  };
+
+  async function loadMine() {
+    const box = $("viewMine");
+    if (!initData) { box.innerHTML = `<div class="empty">Відкрийте форму з бота в Telegram.</div>`; return; }
+    box.innerHTML = `<div class="empty">Завантаження...</div>`;
+    try {
+      const r = await api("open", {});
+      if (!r.ok) { box.innerHTML = `<div class="empty">${escapeHtml(errText(r.error))}</div>`; return; }
+      openEntries = r.entries;
+      renderMine();
+    } catch (e) {
+      box.innerHTML = `<div class="empty">Немає зв'язку з сервером.</div>`;
+    }
+  }
+
+  function renderMine() {
+    const box = $("viewMine");
+    if (!openEntries.length) {
+      box.innerHTML = `<div class="empty">Відкритих змін немає.<br><br>
+        <button type="button" class="btn btn-main" onclick="showView('new')">+ Нова зміна</button></div>`;
+      return;
+    }
+    box.innerHTML = openEntries.map(e => {
+      const flags = String(e.flags || "").split(",").filter(Boolean);
+      const tags = [
+        flags.includes("trip") ? `<span class="tag trip">Відрядження</span>` : "",
+        flags.includes("early") ? `<span class="tag early">Ранній</span>` : "",
+      ].join("");
+      return `<section class="card shift" data-id="${escapeHtml(e.id)}">
+        <div class="shift-head"><span>${escapeHtml(String(e.journalists))}</span><span class="shift-tags">${tags}</span></div>
+        <div class="shift-meta">Початок: <b>${fmtDT(e.start_at)}</b>${e.city ? " · " + escapeHtml(String(e.city)) : ""}</div>
+        ${e.note ? `<div class="shift-note">${escapeHtml(String(e.note))}</div>` : ""}
+        <button type="button" class="nowbtn close-now" data-act="now">Закрити зараз</button>
+        <div class="shift-actions">
+          <button type="button" class="btn btn-ghost" data-act="other">Інший час</button>
+          <button type="button" class="btn btn-ghost danger" data-act="cancel">Скасувати</button>
+        </div>
+        <div class="close-other">
+          <div class="row">
+            <input type="date" class="c-date" value="${iso(new Date())}" aria-label="Дата завершення">
+            <input type="text" class="timefield c-time" readonly inputmode="none" placeholder="--:--" aria-label="Час завершення">
+          </div>
+          <button type="button" class="btn btn-main" data-act="closeAt">Закрити з цим часом</button>
+        </div>
+      </section>`;
+    }).join("");
+  }
+
+  async function doClose(id, endDate, endTime) {
+    const r = await api("close", endDate ? { id, endDate, endTime } : { id });
+    if (r.ok) { showToast("Зміну закрито."); loadMine(); }
+    else showToast(r.error === "END_BEFORE_START" ? "Кінець раніше за початок." : errText(r.error));
+  }
+
+  $("viewMine").addEventListener("click", async e => {
+    const card = e.target.closest(".shift");
+    if (!card) return;
+    const id = card.dataset.id;
+    const tf = e.target.closest(".c-time");
+    if (tf) { tf.id = "pick-" + id; return openPicker(tf.id, "Час завершення"); }
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === "other") return card.querySelector(".close-other").classList.toggle("open");
+    b.disabled = true;
+    try {
+      if (act === "now") {
+        await doClose(id);
+      } else if (act === "closeAt") {
+        const d = card.querySelector(".c-date").value, t = card.querySelector(".c-time").value;
+        if (!d || !t) { showToast("Вкажіть дату і час завершення."); b.disabled = false; return; }
+        await doClose(id, d, t);
+      } else if (act === "cancel") {
+        if (!confirm("Скасувати цю зміну? Подію буде видалено з календаря.")) { b.disabled = false; return; }
+        const r = await api("cancel", { id });
+        if (r.ok) { showToast("Зміну скасовано."); loadMine(); } else showToast(errText(r.error));
+      }
+    } catch (err) {
+      showToast("Немає зв'язку з сервером.");
+    }
+    b.disabled = false;
+  });
+
   async function boot() {
     renderList();
     refresh();
@@ -630,6 +772,7 @@
       $("sample").style.display = "none";
       renderList();
       refresh();
+      if (new URLSearchParams(location.search).get("view") === "mine") showView("mine");
     } catch (e) {
       $("sample").textContent = "Немає зв'язку з сервером. Перевірте інтернет і відкрийте знову.";
     }
