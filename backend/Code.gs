@@ -37,10 +37,6 @@ function doPost(e) {
   } catch (err) {
     return json_({ ok: false, error: 'BAD_JSON' });
   }
-  if (req.update_id !== undefined) {
-    try { handleTelegramUpdate_(req); } catch (err) { console.error(err); }
-    return json_({ ok: true });
-  }
   try {
     const user = verifyInitData_(req.initData);
     const op = findOperator_(String(user.id));
@@ -55,6 +51,7 @@ function doPost(e) {
       case 'duty_status': return json_(dutyStatus_(op));
       case 'duty_start':  return json_(dutyStart_(op, req));
       case 'duty_end':    return json_(dutyEnd_(op, req));
+      case 'duty_move':   return json_(dutyMove_(op, req));
       case 'duty_cancel': return json_(dutyCancel_(op));
       case 'duty_add':    return json_(dutyAdd_(op, req));
       default:          return json_({ ok: false, error: 'UNKNOWN_ACTION' });
@@ -263,6 +260,16 @@ function dutyEnd_(op, req) {
   return { ok: true, start_at: fmt_(start), end_at: fmt_(end) };
 }
 
+function dutyMove_(op, req) {
+  const ev = findOpenDuty_(op);
+  if (!ev) return { ok: false, error: 'NO_OPEN_DUTY' };
+  if (!req.date || !req.time) return { ok: false, error: 'DUTY_FIELDS' };
+  const start = toDate_(req.date, req.time);
+  if (start > new Date()) return { ok: false, error: 'START_IN_FUTURE' };
+  ev.setTime(start, new Date(start.getTime() + 60 * 60 * 1000));
+  return { ok: true, start_at: fmt_(start) };
+}
+
 function dutyCancel_(op) {
   const ev = findOpenDuty_(op);
   if (!ev) return { ok: false, error: 'NO_OPEN_DUTY' };
@@ -280,61 +287,6 @@ function dutyAdd_(op, req) {
   ev.setTag('duty_tg', String(op.tg_id));
   ev.setTag('duty_open', '0');
   return { ok: true, start_at: fmt_(start), end_at: fmt_(end) };
-}
-
-// ---------- Telegram-бот: відповідь на /start ----------
-
-const APP_URL = 'https://silversukr.github.io/schedule-app/';
-
-function menuKeyboard_() {
-  return { inline_keyboard: [
-    [{ text: '➕ Нова зміна', web_app: { url: APP_URL } }],
-    [{ text: '📋 Мої зміни / закрити', web_app: { url: APP_URL + '?view=mine' } }],
-    [{ text: '🏢 Чергування в офісі', web_app: { url: APP_URL + '?view=duty' } }],
-  ] };
-}
-
-function tgApi_(method, payload) {
-  const res = UrlFetchApp.fetch('https://api.telegram.org/bot' + getProp_('BOT_TOKEN') + '/' + method, {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true,
-  });
-  return JSON.parse(res.getContentText());
-}
-
-function handleTelegramUpdate_(upd) {
-  // Telegram може надіслати той самий update повторно; обробляємо кожен один раз.
-  const cache = CacheService.getScriptCache();
-  const key = 'upd_' + upd.update_id;
-  if (cache.get(key)) return;
-  cache.put(key, '1', 21600);
-
-  const msg = upd.message;
-  if (!msg || !msg.chat || msg.chat.type !== 'private') return;
-  const from = msg.from || {};
-  const text = String(msg.text || '');
-  const op = findOperator_(String(from.id));
-
-  if (text.startsWith('/start') || text.startsWith('/id')) {
-    const name = [from.first_name, from.last_name].filter(Boolean).join(' ');
-    const lines = op
-      ? ['Вітаю, ' + String(op.name).replace(/\s*\(.*\)\s*$/, '') + '! Кнопки нижче, повідомлення закріплено вгорі чату.']
-      : ['Ваш Telegram ID: <code>' + from.id + '</code>',
-         'Перешліть це повідомлення адміністратору, щоб вас додали в оператори.',
-         'Після цього кнопки нижче запрацюють.'];
-    const sent = tgApi_('sendMessage', {
-      chat_id: msg.chat.id, parse_mode: 'HTML',
-      text: (op ? '' : (name ? name + '\n' : '')) + lines.join('\n'),
-      reply_markup: menuKeyboard_(),
-    });
-    if (sent.ok) tgApi_('pinChatMessage', { chat_id: msg.chat.id, message_id: sent.result.message_id, disable_notification: true });
-    return;
-  }
-
-  tgApi_('sendMessage', {
-    chat_id: msg.chat.id,
-    text: 'Скористайтесь кнопками в закріпленому повідомленні або надішліть /start.',
-    reply_markup: menuKeyboard_(),
-  });
 }
 
 // ---------- Календар ----------
