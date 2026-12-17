@@ -213,6 +213,31 @@
   }
   .grid button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   .sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 14px; }
+
+  /* дата: день тижня великим, число і місяць дрібніше, без року */
+  .datefield {
+    width: 100%; font: inherit; color: var(--ink); background: #fff; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; min-height: 48px;
+    display: flex; align-items: baseline; justify-content: center; gap: 6px;
+  }
+  .datefield .wd { font-size: 20px; font-weight: 800; }
+  .datefield .dm { font-size: 14px; color: var(--muted); font-weight: 600; }
+  .datefield .ph { color: var(--muted); }
+  .datefield.today .dm::after { content: " · сьогодні"; font-size: 12px; }
+  .dgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .dgrid .wh { text-align: center; font-size: 12px; font-weight: 800; color: var(--muted); padding: 4px 0; }
+  .dgrid .wh.we { color: #a3271d; }
+  .dgrid button {
+    font: inherit; border: 1px solid var(--line); background: #fbfaf7; border-radius: 10px;
+    padding: 6px 0 5px; cursor: pointer; color: var(--ink); line-height: 1.1;
+  }
+  .dgrid button b { display: block; font-size: 17px; }
+  .dgrid button small { display: block; font-size: 10px; color: var(--muted); min-height: 11px; }
+  .dgrid button.past { opacity: .55; }
+  .dgrid button.today { border-color: var(--accent); border-width: 2px; }
+  .dgrid button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .dgrid button.on small { color: #dcebe5; }
+  .shift-meta .wd { font-weight: 800; color: var(--ink); }
   .sample { font-size: 12px; color: var(--muted); text-align: center; margin: 4px 0 14px; }
 </style>
 </head>
@@ -258,7 +283,7 @@
   <section class="card dt-start">
     <p class="label req">Початок</p>
     <div class="row">
-      <div><input type="date" id="startDate" aria-label="Дата початку"></div>
+      <div><button type="button" class="datefield"></button><input type="hidden" id="startDate"></div>
       <div><input type="text" class="timefield" id="startTime" value="08:00" readonly inputmode="none" aria-label="Час початку"></div>
     </div>
     <div class="chips" id="startChips"></div>
@@ -269,7 +294,7 @@
   <section class="card dt-end">
     <p class="label">Завершення <span class="hint" style="margin:0">можна додати пізніше</span></p>
     <div class="row">
-      <div><input type="date" id="endDate" aria-label="Дата завершення"></div>
+      <div><button type="button" class="datefield"></button><input type="hidden" id="endDate"></div>
       <div><input type="text" class="timefield" id="endTime" readonly inputmode="none" placeholder="--:--" aria-label="Час завершення"></div>
     </div>
     <button type="button" class="nowbtn" id="endNow">Зараз</button>
@@ -329,6 +354,18 @@
   </div>
 </div>
 
+<div class="sheet" id="dsheet" role="dialog" aria-modal="true">
+  <div class="sheet-head">
+    <span class="sheet-title" id="dsheetTitle">Дата</span>
+    <span class="sheet-value" id="dsheetValue" style="font-size:18px"></span>
+  </div>
+  <div class="dgrid" id="dgrid"></div>
+  <div class="sheet-actions">
+    <button type="button" class="btn btn-ghost" id="dsheetClear">Очистити</button>
+    <button type="button" class="btn btn-main" id="dsheetToday">Сьогодні</button>
+  </div>
+</div>
+
 <script>
   // Довідник журналістів. Дві "Насті" розрізняються префіксом групи (СК / ПМ).
   const DEPARTMENTS = [
@@ -382,7 +419,68 @@
   const selected = []; // індекси з JOURNALISTS
 
   const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+  // Дати без року: день тижня великим, число і місяць буквами
+  const WD = ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+  const MON = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"];
+  const parseISO = (s) => { const [y, m, d] = String(s).split("-").map(Number); return new Date(y, m - 1, d); };
+  const dayParts = (s) => { const d = parseISO(s); return { wd: WD[d.getDay()], dm: `${d.getDate()} ${MON[d.getMonth()]}` }; };
+
+  function renderDateFields(root) {
+    (root || document).querySelectorAll(".datefield").forEach(b => {
+      const v = b.nextElementSibling.value;
+      b.classList.toggle("today", v === iso(new Date()));
+      if (!v) { b.innerHTML = `<span class="ph">дата</span>`; return; }
+      const p = dayParts(v);
+      b.innerHTML = `<span class="wd">${p.wd}</span><span class="dm">${p.dm}</span>`;
+    });
+  }
+
+  let dTarget = null;
+  function renderDateGrid() {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const first = new Date(today);
+    first.setDate(today.getDate() - ((today.getDay() + 6) % 7) - 7); // понеділок минулого тижня
+    let html = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"]
+      .map((w, i) => `<div class="wh ${i > 4 ? "we" : ""}">${w}</div>`).join("");
+    for (let i = 0; i < 35; i++) {
+      const d = new Date(first); d.setDate(first.getDate() + i);
+      const v = iso(d);
+      const showMon = i === 0 || d.getDate() === 1;
+      const cls = [d < today ? "past" : "", v === iso(today) ? "today" : "", v === dTarget.value ? "on" : ""].join(" ");
+      html += `<button type="button" class="${cls}" data-d="${v}"><b>${d.getDate()}</b><small>${showMon ? MON[d.getMonth()] : ""}</small></button>`;
+    }
+    $("dgrid").innerHTML = html;
+    const p = dTarget.value ? dayParts(dTarget.value) : null;
+    $("dsheetValue").textContent = p ? `${p.wd}, ${p.dm}` : "";
+  }
+  function openDatePicker(input, title) {
+    dTarget = input;
+    $("dsheetTitle").textContent = title || "Дата";
+    renderDateGrid();
+    $("sheetBg").classList.add("open");
+    $("dsheet").classList.add("open");
+  }
+  function applyDate(v) {
+    dTarget.value = v;
+    renderDateFields();
+    dTarget.dispatchEvent(new Event("input"));
+    $("sheetBg").classList.remove("open");
+    $("dsheet").classList.remove("open");
+  }
+  document.addEventListener("click", e => {
+    const b = e.target.closest(".datefield");
+    if (b) openDatePicker(b.nextElementSibling, b.closest(".dt-start") ? "Дата початку" : "Дата завершення");
+  });
+  $("dgrid").addEventListener("click", e => {
+    const b = e.target.closest("button[data-d]");
+    if (b) applyDate(b.dataset.d);
+  });
+  $("dsheetToday").addEventListener("click", () => applyDate(iso(new Date())));
+  $("dsheetClear").addEventListener("click", () => applyDate(""));
+
   $("startDate").value = iso(new Date());
+  renderDateFields();
 
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
   function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -482,6 +580,7 @@
     const d = new Date();
     $(dateId).value = iso(d);
     $(timeId).value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    renderDateFields();
     if (timeId === "startTime") syncChips();
     refresh();
   }
@@ -615,6 +714,7 @@
   function closePicker() {
     $("sheetBg").classList.remove("open");
     $("sheet").classList.remove("open");
+    $("dsheet").classList.remove("open");
   }
   function applyPicker(value) {
     $(pickTarget).value = value;
@@ -661,11 +761,11 @@
     if (tg && tg.openLink) tg.openLink(CAL_URL); else window.open(CAL_URL, "_blank");
   });
 
-  const fmtDT = (s) => { // "2026-12-17 15:18" -> "17.12 15:18"
+  const fmtDT = (s) => { // "2026-12-17 15:18" -> "Чт 17 гру, 15:18"
     if (!s) return "";
     const [d, t] = String(s).split(" ");
-    const [, m, dd] = d.split("-");
-    return `${dd}.${m} ${t || ""}`;
+    const p = dayParts(d);
+    return `<span class="wd">${p.wd}</span> ${p.dm}${t ? ", " + t : ""}`;
   };
 
   async function loadMine() {
@@ -697,7 +797,7 @@
       ].join("");
       return `<section class="card shift" data-id="${escapeHtml(e.id)}">
         <div class="shift-head"><span>${escapeHtml(String(e.journalists))}</span><span class="shift-tags">${tags}</span></div>
-        <div class="shift-meta">Початок: <b>${fmtDT(e.start_at)}</b>${e.city ? " · " + escapeHtml(String(e.city)) : ""}</div>
+        <div class="shift-meta">Початок: ${fmtDT(e.start_at)}${e.city ? " · " + escapeHtml(String(e.city)) : ""}</div>
         ${e.note ? `<div class="shift-note">${escapeHtml(String(e.note))}</div>` : ""}
         <button type="button" class="nowbtn close-now" data-act="now">Закрити зараз</button>
         <div class="shift-actions">
@@ -706,13 +806,14 @@
         </div>
         <div class="close-other">
           <div class="row">
-            <input type="date" class="c-date" value="${iso(new Date())}" aria-label="Дата завершення">
+            <div><button type="button" class="datefield"></button><input type="hidden" class="c-date" value="${iso(new Date())}"></div>
             <input type="text" class="timefield c-time" readonly inputmode="none" placeholder="--:--" aria-label="Час завершення">
           </div>
           <button type="button" class="btn btn-main" data-act="closeAt">Закрити з цим часом</button>
         </div>
       </section>`;
     }).join("");
+    renderDateFields($("viewMine"));
   }
 
   async function doClose(id, endDate, endTime) {
