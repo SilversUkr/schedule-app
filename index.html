@@ -902,6 +902,8 @@
     DUTY_ALREADY_OPEN: "У вас уже є відкрите чергування.",
     NO_OPEN_DUTY: "Відкритого чергування немає.",
     END_BEFORE_START: "Кінець раніше за початок.",
+    START_IN_FUTURE: "Початок не може бути в майбутньому.",
+    UNKNOWN_ACTION: "Оновіть код сервера (Apps Script) до останньої версії.",
     DUTY_FIELDS: "Вкажіть дату і час початку та кінця.",
     NO_CALENDAR: "Не знайдено календар. Перевірте CALENDAR_ID.",
   };
@@ -917,13 +919,15 @@
   function renderDuty() {
     clearInterval(dutyTimer);
     const box = $("dutyNow");
-    const custom = `
-      <div class="duty-custom" id="dutyCustom">
+    const startDate = dutyOpen ? dutyOpen.start_at.split(" ")[0] : iso(new Date());
+    const startTime = dutyOpen ? dutyOpen.start_at.split(" ")[1] : nowHM();
+    const custom = (mode, d, t, label) => `
+      <div class="duty-custom" id="dutyCustom-${mode}">
         <div class="row">
-          <div><button type="button" class="datefield"></button><input type="hidden" id="dNowDate" value="${iso(new Date())}"></div>
-          <div><input type="text" class="timefield" id="dNowTime" readonly inputmode="none" value="${nowHM()}" aria-label="Час"></div>
+          <div><button type="button" class="datefield"></button><input type="hidden" id="dD-${mode}" value="${d}"></div>
+          <div><input type="text" class="timefield" id="dT-${mode}" readonly inputmode="none" value="${t}" aria-label="Час"></div>
         </div>
-        <button type="button" class="btn btn-main wide" id="dutyCustomOk">${dutyOpen ? "Завершити з цим часом" : "Почати з цим часом"}</button>
+        <button type="button" class="btn btn-main wide" data-save="${mode}">${label}</button>
       </div>`;
     if (dutyOpen) {
       box.innerHTML = `
@@ -932,15 +936,19 @@
         <div class="duty-dur" id="dutyDur">${durText(dutyOpen.start_at)}</div>
         <button type="button" class="duty-btn stop" id="dutyMain">Завершити зараз</button>
         <div class="duty-links">
-          <button type="button" id="dutyOther">Інший час</button>
-          <button type="button" class="danger" id="dutyCancel">Скасувати</button>
-        </div>${custom}`;
+          <button type="button" data-toggle="move">Змінити початок</button>
+          <button type="button" data-toggle="end">Завершити в інший час</button>
+        </div>
+        ${custom("move", startDate, startTime, "Зберегти новий початок")}
+        ${custom("end", iso(new Date()), nowHM(), "Завершити з цим часом")}
+        <div class="duty-links"><button type="button" class="danger" id="dutyCancel">Скасувати чергування</button></div>`;
       dutyTimer = setInterval(() => { const el = $("dutyDur"); if (el) el.textContent = durText(dutyOpen.start_at); }, 30000);
     } else {
       box.innerHTML = `
         <div class="duty-state">Зараз не на чергуванні</div>
         <button type="button" class="duty-btn" id="dutyMain">Почати чергування зараз</button>
-        <div class="duty-links"><button type="button" id="dutyOther">Почати з іншого часу</button></div>${custom}`;
+        <div class="duty-links"><button type="button" data-toggle="start">Почати з іншого часу</button></div>
+        ${custom("start", startDate, startTime, "Почати з цим часом")}`;
     }
     renderDateFields(box);
   }
@@ -976,16 +984,22 @@
 
   $("viewDuty").addEventListener("click", async e => {
     const id = e.target.id;
+    const tog = e.target.closest("[data-toggle]");
+    const save = e.target.closest("[data-save]");
     if (id === "dutyMain") {
       if (dutyOpen) await dutyCall("duty_end", {}, "Чергування завершено.", e.target);
       else await dutyCall("duty_start", {}, "Чергування почато.", e.target);
-    } else if (id === "dutyOther") {
-      $("dutyCustom").classList.toggle("open");
-    } else if (id === "dutyCustomOk") {
-      const date = $("dNowDate").value, time = $("dNowTime").value;
+    } else if (tog) {
+      const m = tog.dataset.toggle;
+      document.querySelectorAll("#dutyNow .duty-custom").forEach(x =>
+        x.classList.toggle("open", x.id === "dutyCustom-" + m && !x.classList.contains("open")));
+    } else if (save) {
+      const m = save.dataset.save;
+      const date = $("dD-" + m).value, time = $("dT-" + m).value;
       if (!date || !time) return showToast("Вкажіть дату і час.");
-      if (dutyOpen) await dutyCall("duty_end", { date, time }, "Чергування завершено.", e.target);
-      else await dutyCall("duty_start", { date, time }, "Чергування почато.", e.target);
+      if (m === "start") await dutyCall("duty_start", { date, time }, "Чергування почато.", save);
+      else if (m === "move") await dutyCall("duty_move", { date, time }, "Початок змінено.", save);
+      else await dutyCall("duty_end", { date, time }, "Чергування завершено.", save);
     } else if (id === "dutyCancel") {
       if (confirm("Скасувати чергування? Подію буде видалено з календаря.")) await dutyCall("duty_cancel", {}, "Чергування скасовано.", e.target);
     } else if (id === "dutyAddBtn") {
