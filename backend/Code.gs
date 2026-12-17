@@ -48,6 +48,7 @@ function doPost(e) {
       case 'close':     return json_(closeEntry_(op, req));
       case 'cancel':    return json_(cancelEntry_(op, req));
       case 'open':      return json_({ ok: true, entries: listOpen_(op) });
+      case 'history':   return json_(history_(op, req));
       case 'duty_status': return json_(dutyStatus_(op));
       case 'duty_start':  return json_(dutyStart_(op, req));
       case 'duty_end':    return json_(dutyEnd_(op, req));
@@ -198,6 +199,42 @@ function cancelEntry_(op, req) {
 function listOpen_(op) {
   return readRows_(SHEET.ENTRIES).filter(r =>
     String(r.operator_tg_id) === String(op.tg_id) && r.status === 'відкрито');
+}
+
+/**
+ * Стрічка за N днів (за замовчуванням 30) + майбутні: зміни всіх операторів і чергування з календаря.
+ * Скасовані зміни не повертаються. mine = true для записів поточного оператора.
+ */
+function history_(op, req) {
+  const days = Math.min(Number(req.days) || 30, 92);
+  const now = new Date();
+  const from = new Date(now.getTime() - days * 86400000);
+  const fromStr = fmt_(from).slice(0, 10);
+  const me = String(op.tg_id);
+
+  const entries = readRows_(SHEET.ENTRIES)
+    .filter(r => r.status !== 'відмінено' && String(r.start_at).slice(0, 10) >= fromStr)
+    .map(r => ({
+      kind: 'shift', id: r.id, mine: String(r.operator_tg_id) === me,
+      operator: String(r.operator).replace(/\s*\(.*\)\s*$/, ''),
+      journalists: r.journalists, start_at: r.start_at, end_at: r.end_at,
+      city: r.city, note: r.note, topics: r.topics, flags: r.flags, status: r.status,
+    }));
+
+  const cal = CalendarApp.getCalendarById(getProp_('CALENDAR_ID'));
+  const duties = !cal ? [] : cal.getEvents(from, new Date(now.getTime() + 14 * 86400000))
+    .filter(ev => ev.getTag('duty_tg'))
+    .map(ev => {
+      const open = ev.getTag('duty_open') === '1';
+      return {
+        kind: 'duty', mine: ev.getTag('duty_tg') === me,
+        operator: ev.getTitle().replace('[відкрито] ', '').split(' | ')[0],
+        start_at: fmt_(ev.getStartTime()), end_at: open ? '' : fmt_(ev.getEndTime()),
+        status: open ? 'відкрито' : 'закрито',
+      };
+    });
+
+  return { ok: true, days, items: entries.concat(duties) };
 }
 
 function findEntry_(id, op) {
