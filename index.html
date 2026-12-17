@@ -167,13 +167,30 @@
   .toast.show { opacity: 1; }
 
   /* вкладки */
-  .tabs { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 14px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 6px; margin-bottom: 14px; }
   .tab {
-    font: inherit; font-weight: 700; font-size: 14px; padding: 12px 8px; border-radius: 12px;
+    font: inherit; font-weight: 700; font-size: 13px; padding: 12px 4px; border-radius: 12px;
     border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
   }
   .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .tab.cal { padding: 12px 14px; }
+  .tab.cal { padding: 12px 12px; font-size: 16px; }
+
+  /* чергування */
+  .duty-now { background: #eef0fb; border-color: #c6cbef; text-align: center; }
+  .duty-state { font-size: 13px; font-weight: 700; color: #3b4396; text-transform: uppercase; letter-spacing: .4px; }
+  .duty-since { font-size: 22px; font-weight: 800; margin: 6px 0 2px; }
+  .duty-dur { font-size: 14px; color: var(--muted); }
+  .duty-btn { display: block; width: 100%; margin-top: 12px; font: inherit; font-size: 18px; font-weight: 800;
+    border: none; border-radius: 14px; padding: 18px; cursor: pointer; color: #fff; background: #4f5bd5; }
+  .duty-btn.stop { background: #e25a4c; }
+  .duty-btn:disabled { opacity: .5; }
+  .duty-links { display: flex; justify-content: center; gap: 18px; margin-top: 10px; font-size: 14px; }
+  .duty-links button { background: none; border: none; font: inherit; color: #3b4396; text-decoration: underline; cursor: pointer; padding: 4px; }
+  .duty-links button.danger { color: #a3271d; }
+  .sub-label { font-size: 12px; font-weight: 700; color: var(--muted); margin: 10px 0 6px; }
+  .btn.wide { width: 100%; margin-top: 14px; }
+  .duty-custom { display: none; margin-top: 10px; text-align: left; }
+  .duty-custom.open { display: block; }
 
   /* мої зміни */
   .shift-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
@@ -253,9 +270,10 @@
   </header>
 
   <nav class="tabs">
-    <button type="button" class="tab on" data-v="new">+ Нова зміна</button>
+    <button type="button" class="tab on" data-v="new">+ Зміна</button>
     <button type="button" class="tab" data-v="mine">Мої зміни</button>
-    <button type="button" class="tab cal" id="openCal">Календар</button>
+    <button type="button" class="tab" data-v="duty">Чергування</button>
+    <button type="button" class="tab cal" id="openCal" aria-label="Календар">📅</button>
   </nav>
 
   <div class="sample" id="sample">Завантаження довідника...</div>
@@ -326,6 +344,28 @@
   </div>
 
   <div id="viewMine" style="display:none"></div>
+
+  <div id="viewDuty" style="display:none">
+    <section class="card duty-now" id="dutyNow">
+      <div class="empty">Завантаження...</div>
+    </section>
+
+    <section class="card">
+      <p class="label">Внести постфактум</p>
+      <div class="sub-label">Початок</div>
+      <div class="row">
+        <div><button type="button" class="datefield"></button><input type="hidden" id="dStartDate"></div>
+        <div><input type="text" class="timefield" id="dStartTime" readonly inputmode="none" placeholder="--:--" aria-label="Час початку"></div>
+      </div>
+      <div class="sub-label">Кінець</div>
+      <div class="row">
+        <div><button type="button" class="datefield"></button><input type="hidden" id="dEndDate"></div>
+        <div><input type="text" class="timefield" id="dEndTime" readonly inputmode="none" placeholder="--:--" aria-label="Час кінця"></div>
+      </div>
+      <button type="button" class="btn btn-main wide" id="dutyAddBtn">Внести чергування</button>
+      <div class="hint">Чергування йде тільки в календар, у таблицю не пишеться.</div>
+    </section>
+  </div>
 
 </div>
 
@@ -470,7 +510,8 @@
   }
   document.addEventListener("click", e => {
     const b = e.target.closest(".datefield");
-    if (b) openDatePicker(b.nextElementSibling, b.closest(".dt-start") ? "Дата початку" : "Дата завершення");
+    if (b) openDatePicker(b.nextElementSibling,
+      b.closest(".dt-start") || /Start/.test(b.nextElementSibling.id) ? "Дата початку" : "Дата завершення");
   });
   $("dgrid").addEventListener("click", e => {
     const b = e.target.closest("button[data-d]");
@@ -752,9 +793,12 @@
     document.querySelectorAll(".tab[data-v]").forEach(t => t.classList.toggle("on", t.dataset.v === v));
     $("viewNew").style.display = v === "new" ? "" : "none";
     $("viewMine").style.display = v === "mine" ? "" : "none";
+    $("viewDuty").style.display = v === "duty" ? "" : "none";
     $("bottombar").style.display = v === "new" ? "" : "none";
-    $("viewTitle").textContent = v === "new" ? "Нове внесення" : "Мої відкриті зміни";
+    $("statusBadge").style.display = v === "new" ? "" : "none";
+    $("viewTitle").textContent = { new: "Нове внесення", mine: "Мої відкриті зміни", duty: "Чергування в офісі" }[v];
     if (v === "mine") loadMine();
+    if (v === "duty") loadDuty();
   }
   document.querySelectorAll(".tab[data-v]").forEach(t => t.addEventListener("click", () => showView(t.dataset.v)));
   $("openCal").addEventListener("click", () => {
@@ -851,10 +895,115 @@
     b.disabled = false;
   });
 
+  // ---------- Чергування ----------
+  let dutyOpen = null, dutyTimer = null;
+  const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const DUTY_ERR = {
+    DUTY_ALREADY_OPEN: "У вас уже є відкрите чергування.",
+    NO_OPEN_DUTY: "Відкритого чергування немає.",
+    END_BEFORE_START: "Кінець раніше за початок.",
+    DUTY_FIELDS: "Вкажіть дату і час початку та кінця.",
+    NO_CALENDAR: "Не знайдено календар. Перевірте CALENDAR_ID.",
+  };
+  const dutyErr = (e) => DUTY_ERR[e] || errText(e);
+
+  function durText(startStr) {
+    const [d, t] = startStr.split(" ");
+    const s = parseISO(d); const [h, m] = t.split(":").map(Number); s.setHours(h, m);
+    const min = Math.max(0, Math.round((Date.now() - s.getTime()) / 60000));
+    return `${Math.floor(min / 60)} год ${pad(min % 60)} хв`;
+  }
+
+  function renderDuty() {
+    clearInterval(dutyTimer);
+    const box = $("dutyNow");
+    const custom = `
+      <div class="duty-custom" id="dutyCustom">
+        <div class="row">
+          <div><button type="button" class="datefield"></button><input type="hidden" id="dNowDate" value="${iso(new Date())}"></div>
+          <div><input type="text" class="timefield" id="dNowTime" readonly inputmode="none" value="${nowHM()}" aria-label="Час"></div>
+        </div>
+        <button type="button" class="btn btn-main wide" id="dutyCustomOk">${dutyOpen ? "Завершити з цим часом" : "Почати з цим часом"}</button>
+      </div>`;
+    if (dutyOpen) {
+      box.innerHTML = `
+        <div class="duty-state">Чергування триває</div>
+        <div class="duty-since">з ${fmtDT(dutyOpen.start_at)}</div>
+        <div class="duty-dur" id="dutyDur">${durText(dutyOpen.start_at)}</div>
+        <button type="button" class="duty-btn stop" id="dutyMain">Завершити зараз</button>
+        <div class="duty-links">
+          <button type="button" id="dutyOther">Інший час</button>
+          <button type="button" class="danger" id="dutyCancel">Скасувати</button>
+        </div>${custom}`;
+      dutyTimer = setInterval(() => { const el = $("dutyDur"); if (el) el.textContent = durText(dutyOpen.start_at); }, 30000);
+    } else {
+      box.innerHTML = `
+        <div class="duty-state">Зараз не на чергуванні</div>
+        <button type="button" class="duty-btn" id="dutyMain">Почати чергування зараз</button>
+        <div class="duty-links"><button type="button" id="dutyOther">Почати з іншого часу</button></div>${custom}`;
+    }
+    renderDateFields(box);
+  }
+
+  async function loadDuty() {
+    $("dStartDate").value = $("dStartDate").value || iso(new Date());
+    $("dEndDate").value = $("dEndDate").value || iso(new Date());
+    renderDateFields($("viewDuty"));
+    if (!initData) { $("dutyNow").innerHTML = `<div class="empty">Відкрийте форму з бота в Telegram.</div>`; return; }
+    $("dutyNow").innerHTML = `<div class="empty">Завантаження...</div>`;
+    try {
+      const r = await api("duty_status", {});
+      if (!r.ok) { $("dutyNow").innerHTML = `<div class="empty">${escapeHtml(dutyErr(r.error))}</div>`; return; }
+      dutyOpen = r.open;
+      renderDuty();
+    } catch (e) {
+      $("dutyNow").innerHTML = `<div class="empty">Немає зв'язку з сервером.</div>`;
+    }
+  }
+
+  async function dutyCall(action, data, okMsg, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api(action, data);
+      if (r.ok) { showToast(okMsg); if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success"); await loadDuty(); return true; }
+      showToast(dutyErr(r.error));
+    } catch (e) {
+      showToast("Немає зв'язку з сервером.");
+    }
+    if (btn) btn.disabled = false;
+    return false;
+  }
+
+  $("viewDuty").addEventListener("click", async e => {
+    const id = e.target.id;
+    if (id === "dutyMain") {
+      if (dutyOpen) await dutyCall("duty_end", {}, "Чергування завершено.", e.target);
+      else await dutyCall("duty_start", {}, "Чергування почато.", e.target);
+    } else if (id === "dutyOther") {
+      $("dutyCustom").classList.toggle("open");
+    } else if (id === "dutyCustomOk") {
+      const date = $("dNowDate").value, time = $("dNowTime").value;
+      if (!date || !time) return showToast("Вкажіть дату і час.");
+      if (dutyOpen) await dutyCall("duty_end", { date, time }, "Чергування завершено.", e.target);
+      else await dutyCall("duty_start", { date, time }, "Чергування почато.", e.target);
+    } else if (id === "dutyCancel") {
+      if (confirm("Скасувати чергування? Подію буде видалено з календаря.")) await dutyCall("duty_cancel", {}, "Чергування скасовано.", e.target);
+    } else if (id === "dutyAddBtn") {
+      const data = { startDate: $("dStartDate").value, startTime: $("dStartTime").value, endDate: $("dEndDate").value, endTime: $("dEndTime").value };
+      if (!data.startDate || !data.startTime || !data.endDate || !data.endTime) return showToast(DUTY_ERR.DUTY_FIELDS);
+      if (await dutyCall("duty_add", data, "Чергування внесено в календар.", e.target)) {
+        $("dStartTime").value = ""; $("dEndTime").value = "";
+      }
+    } else if (e.target.classList.contains("timefield")) {
+      openPicker(id, /End/.test(id) ? "Час кінця" : "Час");
+    }
+  });
+
   async function boot() {
     renderList();
     refresh();
-    if (new URLSearchParams(location.search).get("view") === "mine") showView("mine");
+    const view = new URLSearchParams(location.search).get("view");
+    if (view === "mine" || view === "duty") showView(view);
     if (!initData) {
       $("sample").textContent = "Відкрийте форму з бота в Telegram, щоб зберігати записи.";
       $("opName").textContent = "—";
