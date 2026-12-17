@@ -753,6 +753,7 @@
   async function boot() {
     renderList();
     refresh();
+    if (new URLSearchParams(location.search).get("view") === "mine") showView("mine");
     if (!initData) {
       $("sample").textContent = "Відкрийте форму з бота в Telegram, щоб зберігати записи.";
       $("opName").textContent = "—";
@@ -772,7 +773,7 @@
       $("sample").style.display = "none";
       renderList();
       refresh();
-      if (new URLSearchParams(location.search).get("view") === "mine") showView("mine");
+
     } catch (e) {
       $("sample").textContent = "Немає зв'язку з сервером. Перевірте інтернет і відкрийте знову.";
     }
