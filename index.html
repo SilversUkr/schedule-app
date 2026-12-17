@@ -165,6 +165,31 @@
     max-width: 90%;
   }
   .toast.show { opacity: 1; }
+
+  /* вибір часу: сітка кнопок замість кругового циферблата */
+  .timefield { cursor: pointer; text-align: center; font-weight: 700; font-size: 18px; }
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: none; }
+  .sheet-bg.open { display: block; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 21;
+    background: var(--card); border-radius: 18px 18px 0 0;
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+    max-width: 480px; margin: 0 auto; transform: translateY(110%); transition: transform .2s;
+  }
+  .sheet.open { transform: none; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .sheet-title { font-weight: 700; font-size: 16px; }
+  .sheet-value { font-size: 26px; font-weight: 800; letter-spacing: 1px; }
+  .sheet-sub { font-size: 12px; color: var(--muted); font-weight: 700; margin: 10px 0 6px; text-transform: uppercase; }
+  .grid { display: grid; gap: 6px; }
+  .grid.h { grid-template-columns: repeat(6, 1fr); }
+  .grid.m { grid-template-columns: repeat(4, 1fr); }
+  .grid button {
+    font: inherit; font-size: 16px; font-weight: 600; padding: 11px 0; border-radius: 10px;
+    border: 1px solid var(--line); background: #fbfaf7; color: var(--ink); cursor: pointer;
+  }
+  .grid button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 14px; }
   .sample { font-size: 12px; color: var(--muted); text-align: center; margin: 4px 0 14px; }
 </style>
 </head>
@@ -203,7 +228,7 @@
     <p class="label req">Початок</p>
     <div class="row">
       <div><input type="date" id="startDate" aria-label="Дата початку"></div>
-      <div><input type="time" id="startTime" step="1800" value="08:00" aria-label="Час початку"></div>
+      <div><input type="text" class="timefield" id="startTime" value="08:00" readonly inputmode="none" aria-label="Час початку"></div>
     </div>
     <div class="chips" id="startChips"></div>
     <button type="button" class="nowbtn" id="startNow">Зараз</button>
@@ -214,7 +239,7 @@
     <p class="label">Завершення <span class="hint" style="margin:0">можна додати пізніше</span></p>
     <div class="row">
       <div><input type="date" id="endDate" aria-label="Дата завершення"></div>
-      <div><input type="time" id="endTime" step="1800" aria-label="Час завершення"></div>
+      <div><input type="text" class="timefield" id="endTime" readonly inputmode="none" placeholder="--:--" aria-label="Час завершення"></div>
     </div>
     <button type="button" class="nowbtn" id="endNow">Зараз</button>
     <div class="hint">Для відряджень на кілька днів оберіть дату кінця.</div>
@@ -252,6 +277,22 @@
 </div>
 
 <div class="toast" id="toast"></div>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true">
+  <div class="sheet-head">
+    <span class="sheet-title" id="sheetTitle">Час</span>
+    <span class="sheet-value" id="sheetValue">--:--</span>
+  </div>
+  <div class="sheet-sub">Година</div>
+  <div class="grid h" id="gridH"></div>
+  <div class="sheet-sub">Хвилини</div>
+  <div class="grid m" id="gridM"></div>
+  <div class="sheet-actions">
+    <button type="button" class="btn btn-ghost" id="sheetClear">Очистити</button>
+    <button type="button" class="btn btn-main" id="sheetOk">Готово</button>
+  </div>
+</div>
 
 <script>
   // Довідник журналістів. Дві "Насті" розрізняються префіксом групи (СК / ПМ).
@@ -512,6 +553,60 @@
     selectedTopics.has(k) ? selectedTopics.delete(k) : selectedTopics.add(k);
     renderTopics();
   });
+
+  // Вибір часу: годину і хвилини тапом по кнопках
+  const MINUTES = ["00", "10", "15", "20", "30", "40", "45", "50"];
+  let pickTarget = null, pickH = null, pickM = null;
+
+  function renderPicker() {
+    $("gridH").innerHTML = Array.from({ length: 24 }, (_, h) => {
+      const v = pad(h);
+      return `<button type="button" data-h="${v}" class="${v === pickH ? "on" : ""}">${v}</button>`;
+    }).join("");
+    $("gridM").innerHTML = MINUTES.map(m =>
+      `<button type="button" data-m="${m}" class="${m === pickM ? "on" : ""}">${m}</button>`).join("");
+    $("sheetValue").textContent = (pickH || "--") + ":" + (pickM || "--");
+  }
+  function openPicker(id, title) {
+    pickTarget = id;
+    const cur = $(id).value;
+    [pickH, pickM] = cur ? cur.split(":") : [null, null];
+    if (pickM && !MINUTES.includes(pickM)) MINUTES.push(pickM), MINUTES.sort();
+    $("sheetTitle").textContent = title;
+    renderPicker();
+    $("sheetBg").classList.add("open");
+    $("sheet").classList.add("open");
+  }
+  function closePicker() {
+    $("sheetBg").classList.remove("open");
+    $("sheet").classList.remove("open");
+  }
+  function applyPicker(value) {
+    $(pickTarget).value = value;
+    $(pickTarget).dispatchEvent(new Event("input"));
+    closePicker();
+  }
+  $("startTime").addEventListener("click", () => openPicker("startTime", "Час початку"));
+  $("endTime").addEventListener("click", () => openPicker("endTime", "Час завершення"));
+  $("gridH").addEventListener("click", e => {
+    const b = e.target.closest("button[data-h]");
+    if (!b) return;
+    pickH = b.dataset.h;
+    if (!pickM) pickM = "00";
+    renderPicker();
+  });
+  $("gridM").addEventListener("click", e => {
+    const b = e.target.closest("button[data-m]");
+    if (!b) return;
+    pickM = b.dataset.m;
+    if (pickH) return applyPicker(pickH + ":" + pickM);
+    renderPicker();
+  });
+  $("sheetOk").addEventListener("click", () => {
+    if (pickH) applyPicker(pickH + ":" + (pickM || "00")); else closePicker();
+  });
+  $("sheetClear").addEventListener("click", () => applyPicker(""));
+  $("sheetBg").addEventListener("click", closePicker);
 
   async function boot() {
     renderList();
