@@ -48,6 +48,11 @@ function doPost(e) {
       case 'close':     return json_(closeEntry_(op, req));
       case 'cancel':    return json_(cancelEntry_(op, req));
       case 'open':      return json_({ ok: true, entries: listOpen_(op) });
+      case 'duty_status': return json_(dutyStatus_(op));
+      case 'duty_start':  return json_(dutyStart_(op, req));
+      case 'duty_end':    return json_(dutyEnd_(op, req));
+      case 'duty_cancel': return json_(dutyCancel_(op));
+      case 'duty_add':    return json_(dutyAdd_(op, req));
       default:          return json_({ ok: false, error: 'UNKNOWN_ACTION' });
     }
   } catch (err) {
@@ -205,6 +210,72 @@ function findEntry_(id, op) {
     }
   }
   return null;
+}
+
+// ---------- Чергування (тільки календар, без таблиці) ----------
+// Відкрите чергування позначається тегами події: duty_tg = tg_id, duty_open = '1'.
+
+const DUTY_LABEL = 'Чергування | Офіс';
+
+function dutyTitle_(op, open) {
+  const name = String(op.name).replace(/\s*\(.*\)\s*$/, '');
+  return (open ? '[відкрито] ' : '') + name + ' | ' + DUTY_LABEL;
+}
+
+function findOpenDuty_(op) {
+  const cal = CalendarApp.getCalendarById(getProp_('CALENDAR_ID'));
+  if (!cal) throw new Error('NO_CALENDAR');
+  const now = new Date();
+  const from = new Date(now.getTime() - 7 * 86400000);
+  const to = new Date(now.getTime() + 2 * 86400000);
+  return cal.getEvents(from, to).find(ev =>
+    ev.getTag('duty_tg') === String(op.tg_id) && ev.getTag('duty_open') === '1') || null;
+}
+
+function dutyStatus_(op) {
+  const ev = findOpenDuty_(op);
+  return { ok: true, open: ev ? { start_at: fmt_(ev.getStartTime()) } : null };
+}
+
+function dutyStart_(op, req) {
+  if (findOpenDuty_(op)) return { ok: false, error: 'DUTY_ALREADY_OPEN' };
+  const start = req.date && req.time ? toDate_(req.date, req.time) : new Date();
+  const cal = CalendarApp.getCalendarById(getProp_('CALENDAR_ID'));
+  const ev = cal.createEvent(dutyTitle_(op, true), start, new Date(start.getTime() + 60 * 60 * 1000));
+  ev.setTag('duty_tg', String(op.tg_id));
+  ev.setTag('duty_open', '1');
+  return { ok: true, start_at: fmt_(start) };
+}
+
+function dutyEnd_(op, req) {
+  const ev = findOpenDuty_(op);
+  if (!ev) return { ok: false, error: 'NO_OPEN_DUTY' };
+  const start = ev.getStartTime();
+  const end = req.date && req.time ? toDate_(req.date, req.time) : new Date();
+  if (end <= start) return { ok: false, error: 'END_BEFORE_START' };
+  ev.setTime(start, end);
+  ev.setTitle(dutyTitle_(op, false));
+  ev.setTag('duty_open', '0');
+  return { ok: true, start_at: fmt_(start), end_at: fmt_(end) };
+}
+
+function dutyCancel_(op) {
+  const ev = findOpenDuty_(op);
+  if (!ev) return { ok: false, error: 'NO_OPEN_DUTY' };
+  ev.deleteEvent();
+  return { ok: true };
+}
+
+function dutyAdd_(op, req) {
+  if (!req.startDate || !req.startTime || !req.endDate || !req.endTime) return { ok: false, error: 'DUTY_FIELDS' };
+  const start = toDate_(req.startDate, req.startTime);
+  const end = toDate_(req.endDate, req.endTime);
+  if (end <= start) return { ok: false, error: 'END_BEFORE_START' };
+  const cal = CalendarApp.getCalendarById(getProp_('CALENDAR_ID'));
+  const ev = cal.createEvent(dutyTitle_(op, false), start, end);
+  ev.setTag('duty_tg', String(op.tg_id));
+  ev.setTag('duty_open', '0');
+  return { ok: true, start_at: fmt_(start), end_at: fmt_(end) };
 }
 
 // ---------- Календар ----------
