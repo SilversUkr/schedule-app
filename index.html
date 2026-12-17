@@ -255,6 +255,32 @@
   .dgrid button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   .dgrid button.on small { color: #dcebe5; }
   .shift-meta .wd { font-weight: 800; color: var(--ink); }
+  .h-sub { font-size: 13px; font-weight: 700; color: var(--muted); margin: 2px 2px 8px; }
+  .tag.open { background: #fde3df; color: #a3271d; }
+  .h-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 10px; }
+  .h-toggle button { font: inherit; font-weight: 700; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  .h-toggle button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .h-feed { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
+  .h-day { border-top: 1px solid var(--line); }
+  .h-day:first-child { border-top: 0; }
+  .h-head { display: flex; align-items: baseline; gap: 6px; padding: 7px 12px; background: #f3f1ec; font-size: 14px; color: var(--muted); }
+  .h-head b { color: var(--ink); font-size: 16px; }
+  .h-head span { font-size: 12px; }
+  .h-head em { margin-left: auto; font-style: normal; font-weight: 800; color: var(--accent); }
+  .h-day.we .h-head b { color: #a3271d; }
+  .h-day.today .h-head { background: #e2efe9; }
+  .h-empty { padding: 4px 12px 6px; color: #c9c5bc; font-size: 13px; }
+  .h-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; padding: 8px 12px; font-size: 15px; border-top: 1px dashed #eee9df; }
+  .h-row:first-of-type { border-top: 0; }
+  .h-time { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+  .h-time .wd { font-weight: 800; }
+  .h-what { min-width: 0; }
+  .h-op { font-weight: 800; margin-right: 6px; }
+  .h-st { font-size: 12px; color: var(--accent); font-weight: 800; }
+  .h-row.open .h-st { color: #a3271d; }
+  .h-row.k-duty .h-what { color: #3f4aa8; }
+  .h-row:not(.mine) { color: var(--muted); }
+  .h-row.mine { background: #fbfdf9; }
   .sample { font-size: 12px; color: var(--muted); text-align: center; margin: 4px 0 14px; }
 </style>
 </head>
@@ -814,7 +840,7 @@
     $("viewDuty").style.display = v === "duty" ? "" : "none";
     $("bottombar").style.display = v === "new" ? "" : "none";
     $("statusBadge").style.display = v === "new" ? "" : "none";
-    $("viewTitle").textContent = { new: "Нове внесення", mine: "Мої відкриті зміни", duty: "Чергування в офісі" }[v];
+    $("viewTitle").textContent = { new: "Нове внесення", mine: "Мої зміни · 30 днів", duty: "Чергування в офісі" }[v];
     if (v === "mine") loadMine();
     if (v === "duty") loadDuty();
   }
@@ -830,54 +856,101 @@
     return `<span class="wd">${p.wd}</span> ${p.dm}${t ? ", " + t : ""}`;
   };
 
+  let histItems = [], histAll = false;
+
   async function loadMine() {
     const box = $("viewMine");
     if (!initData) { box.innerHTML = `<div class="empty">Відкрийте форму з бота в Telegram.</div>`; return; }
     box.innerHTML = `<div class="empty">Завантаження...</div>`;
     try {
-      const r = await api("open", {});
-      if (!r.ok) { box.innerHTML = `<div class="empty">${escapeHtml(errText(r.error))}</div>`; return; }
-      openEntries = r.entries;
+      const r = await api("history", { days: 30 });
+      if (!r.ok) {
+        if (r.error === "UNKNOWN_ACTION") { // старий сервер: показуємо хоча б відкриті
+          const o = await api("open", {});
+          histItems = (o.entries || []).map(e => Object.assign({ kind: "shift", mine: true }, e));
+        } else { box.innerHTML = `<div class="empty">${escapeHtml(errText(r.error))}</div>`; return; }
+      } else histItems = r.items || [];
+      openEntries = histItems.filter(i => i.kind === "shift" && i.mine && i.status === "відкрито");
       renderMine();
     } catch (e) {
       box.innerHTML = `<div class="empty">Немає зв'язку з сервером.</div>`;
     }
   }
 
-  function renderMine() {
-    const box = $("viewMine");
-    if (!openEntries.length) {
-      box.innerHTML = `<div class="empty">Відкритих змін немає.<br><br>
-        <button type="button" class="btn btn-main" onclick="showView('new')">+ Нова зміна</button></div>`;
-      return;
-    }
-    box.innerHTML = openEntries.map(e => {
-      const flags = String(e.flags || "").split(",").filter(Boolean);
-      const tags = [
-        flags.includes("trip") ? `<span class="tag trip">Відрядження</span>` : "",
-        flags.includes("early") ? `<span class="tag early">Ранній</span>` : "",
-      ].join("");
-      return `<section class="card shift" data-id="${escapeHtml(e.id)}">
-        <div class="shift-head"><span>${escapeHtml(String(e.journalists))}</span><span class="shift-tags">${tags}</span></div>
-        <div class="shift-meta">Початок: ${fmtDT(e.start_at)}${e.city ? " · " + escapeHtml(String(e.city)) : ""}</div>
-        ${e.note ? `<div class="shift-note">${escapeHtml(String(e.note))}</div>` : ""}
-        <button type="button" class="nowbtn close-now" data-act="now">Закрити зараз</button>
-        <div class="shift-actions">
-          <button type="button" class="btn btn-ghost" data-act="other">Інший час</button>
-          <button type="button" class="btn btn-ghost danger" data-act="cancel">Скасувати</button>
+  function openCard(e) {
+    const flags = String(e.flags || "").split(",").filter(Boolean);
+    const tags = [
+      flags.includes("trip") ? `<span class="tag trip">Відрядження</span>` : "",
+      flags.includes("early") ? `<span class="tag early">Ранній</span>` : "",
+    ].join("");
+    return `<section class="card shift" data-id="${escapeHtml(e.id)}">
+      <div class="shift-head"><span>${escapeHtml(String(e.journalists))}</span><span class="shift-tags"><span class="tag open">Відкрита</span>${tags}</span></div>
+      <div class="shift-meta">Початок: ${fmtDT(e.start_at)}${e.city ? " · " + escapeHtml(String(e.city)) : ""}</div>
+      ${e.note ? `<div class="shift-note">${escapeHtml(String(e.note))}</div>` : ""}
+      <button type="button" class="nowbtn close-now" data-act="now">Закрити зараз</button>
+      <div class="shift-actions">
+        <button type="button" class="btn btn-ghost" data-act="other">Інший час</button>
+        <button type="button" class="btn btn-ghost danger" data-act="cancel">Скасувати</button>
+      </div>
+      <div class="close-other">
+        <div class="row">
+          <div><button type="button" class="datefield"></button><input type="hidden" class="c-date" value="${iso(new Date())}"></div>
+          <input type="text" class="timefield c-time" readonly inputmode="none" placeholder="--:--" aria-label="Час завершення">
         </div>
-        <div class="close-other">
-          <div class="row">
-            <div><button type="button" class="datefield"></button><input type="hidden" class="c-date" value="${iso(new Date())}"></div>
-            <input type="text" class="timefield c-time" readonly inputmode="none" placeholder="--:--" aria-label="Час завершення">
-          </div>
-          <button type="button" class="btn btn-main" data-act="closeAt">Закрити з цим часом</button>
-        </div>
-      </section>`;
-    }).join("");
-    renderDateFields($("viewMine"));
+        <button type="button" class="btn btn-main" data-act="closeAt">Закрити з цим часом</button>
+      </div>
+    </section>`;
   }
 
+  function histRow(i) {
+    const t1 = String(i.start_at).slice(11, 16);
+    const sameDay = i.end_at && String(i.end_at).slice(0, 10) === String(i.start_at).slice(0, 10);
+    const t2 = i.end_at ? (sameDay ? String(i.end_at).slice(11, 16) : fmtDT(i.end_at)) : "…";
+    const open = i.status === "відкрито";
+    const what = i.kind === "duty" ? "Чергування · Офіс"
+      : escapeHtml(String(i.journalists || "")) + (i.city ? " · " + escapeHtml(String(i.city)) : "");
+    const who = histAll ? `<span class="h-op">${escapeHtml(String(i.operator || ""))}</span>` : "";
+    return `<div class="h-row ${i.mine ? "mine" : ""} ${open ? "open" : ""} k-${i.kind}">
+      <span class="h-time">${t1}–${t2}</span>
+      <span class="h-what">${who}${what}</span>
+      <span class="h-st">${open ? "відкрита" : "✓"}</span>
+    </div>`;
+  }
+
+  function renderMine() {
+    const box = $("viewMine");
+    const list = histItems.filter(i => histAll || i.mine);
+    const byDay = {};
+    list.forEach(i => { const d = String(i.start_at).slice(0, 10); (byDay[d] = byDay[d] || []).push(i); });
+    Object.values(byDay).forEach(a => a.sort((x, y) => String(x.start_at) < String(y.start_at) ? -1 : 1));
+
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const todayIso = iso(today);
+    const future = Object.keys(byDay).filter(d => d > todayIso).sort().reverse();
+    const days = future.slice();
+    for (let k = 0; k <= 30; k++) { const d = new Date(today); d.setDate(today.getDate() - k); days.push(iso(d)); }
+
+    const myOpen = openEntries.map(openCard).join("");
+    const toggle = `<div class="h-toggle">
+      <button type="button" data-h="me" class="${histAll ? "" : "on"}">Мої</button>
+      <button type="button" data-h="all" class="${histAll ? "on" : ""}">Всі оператори</button>
+    </div>`;
+    const feed = days.map(d => {
+      const p = dayParts(d);
+      const dt = parseISO(d);
+      const we = dt.getDay() === 0 || dt.getDay() === 6;
+      const lbl = d === todayIso ? " · сьогодні" : (d > todayIso ? " · заплановано" : "");
+      const rows = (byDay[d] || []).map(histRow).join("");
+      return `<div class="h-day ${we ? "we" : ""} ${d === todayIso ? "today" : ""}">
+        <div class="h-head"><b>${p.wd}</b> ${p.dm}<span>${lbl}</span><em>${(byDay[d] || []).length || ""}</em></div>
+        ${rows || `<div class="h-empty">—</div>`}
+      </div>`;
+    }).join("");
+
+    box.innerHTML = (myOpen ? `<div class="h-sub">Відкриті — закрийте:</div>${myOpen}` : "") +
+      toggle + `<div class="h-feed">${feed}</div>`;
+    renderDateFields($("viewMine"));
+  }
   async function doClose(id, endDate, endTime) {
     const r = await api("close", endDate ? { id, endDate, endTime } : { id });
     if (r.ok) { showToast("Зміну закрито."); loadMine(); }
@@ -885,6 +958,8 @@
   }
 
   $("viewMine").addEventListener("click", async e => {
+    const hb = e.target.closest(".h-toggle button");
+    if (hb) { histAll = hb.dataset.h === "all"; return renderMine(); }
     const card = e.target.closest(".shift");
     if (!card) return;
     const id = card.dataset.id;
